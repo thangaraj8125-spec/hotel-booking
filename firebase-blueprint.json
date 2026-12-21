@@ -1,0 +1,237 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "Authenticated QuickStay user profile (customer, owner, or admin).",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fullName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "phone": { "type": "string", "maxLength": 24 },
+        "photoURL": { "type": "string", "maxLength": 600 },
+        "role": { "type": "string", "enum": ["customer", "owner", "admin"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "fullName", "email", "role", "createdAt", "updatedAt"]
+    },
+    "Hotel": {
+      "title": "Hotel",
+      "description": "A hotel or resort property listed on QuickStay.",
+      "type": "object",
+      "properties": {
+        "hotelId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "description": { "type": "string", "minLength": 10, "maxLength": 2000 },
+        "address": { "type": "string", "maxLength": 240 },
+        "city": { "type": "string", "minLength": 2, "maxLength": 60 },
+        "state": { "type": "string", "maxLength": 60 },
+        "country": { "type": "string", "maxLength": 60 },
+        "location": { "type": "string", "maxLength": 140 },
+        "propertyType": { "type": "string", "enum": ["Resort", "Hotel", "Villa", "Heritage", "Boutique", "Suites"] },
+        "starRating": { "type": "number" },
+        "guestRating": { "type": "number" },
+        "reviewCount": { "type": "number" },
+        "startingPrice": { "type": "number" },
+        "badge": { "type": "string", "maxLength": 30 },
+        "amenities": { "type": "array" },
+        "images": { "type": "array" },
+        "contactNumber": { "type": "string", "maxLength": 30 },
+        "contactEmail": { "type": "string", "maxLength": 160 },
+        "checkInTime": { "type": "string", "maxLength": 20 },
+        "checkOutTime": { "type": "string", "maxLength": 20 },
+        "policies": { "type": "array" },
+        "isActive": { "type": "boolean" },
+        "isDemo": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["hotelId", "ownerId", "name", "description", "city", "state", "country", "location", "starRating", "startingPrice", "amenities", "images", "checkInTime", "checkOutTime", "isActive", "createdAt", "updatedAt"]
+    },
+    "Room": {
+      "title": "Room",
+      "description": "A bookable room category belonging to a hotel property.",
+      "type": "object",
+      "properties": {
+        "roomId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "hotelId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "roomType": { "type": "string", "enum": ["Standard Room", "Deluxe Room", "Premium Room", "Suite Room", "Family Room"] },
+        "description": { "type": "string", "maxLength": 1200 },
+        "pricePerNight": { "type": "number" },
+        "maxGuests": { "type": "number" },
+        "bedType": { "type": "string", "maxLength": 60 },
+        "sizeSqFt": { "type": "number" },
+        "totalInventory": { "type": "number" },
+        "amenities": { "type": "array" },
+        "images": { "type": "array" },
+        "isActive": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["roomId", "hotelId", "ownerId", "name", "roomType", "description", "pricePerNight", "maxGuests", "bedType", "totalInventory", "amenities", "images", "isActive", "createdAt", "updatedAt"]
+    },
+    "Booking": {
+      "title": "Booking",
+      "description": "A customer reservation for a specific hotel and room category.",
+      "type": "object",
+      "properties": {
+        "bookingId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "customerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "hotelId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "hotelName": { "type": "string", "maxLength": 120 },
+        "hotelImage": { "type": "string", "maxLength": 600 },
+        "hotelLocation": { "type": "string", "maxLength": 140 },
+        "roomId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "roomName": { "type": "string", "maxLength": 100 },
+        "roomType": { "type": "string", "maxLength": 60 },
+        "guestName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "guestEmail": { "type": "string", "format": "email", "maxLength": 160 },
+        "guestPhone": { "type": "string", "maxLength": 24 },
+        "specialRequests": { "type": "string", "maxLength": 500 },
+        "checkInDate": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "checkOutDate": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "numberOfGuests": { "type": "number" },
+        "numberOfRooms": { "type": "number" },
+        "numberOfNights": { "type": "number" },
+        "pricePerNight": { "type": "number" },
+        "subtotal": { "type": "number" },
+        "taxes": { "type": "number" },
+        "totalAmount": { "type": "number" },
+        "paymentStatus": { "type": "string", "enum": ["pending", "demo_paid", "paid", "failed", "refunded"] },
+        "paymentReference": { "type": "string", "maxLength": 120 },
+        "paymentMode": { "type": "string", "enum": ["demo", "razorpay"] },
+        "bookingStatus": { "type": "string", "enum": ["pending", "confirmed", "cancelled", "completed", "rejected"] },
+        "cancellationReason": { "type": "string", "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["bookingId", "customerId", "ownerId", "hotelId", "roomId", "guestName", "guestEmail", "guestPhone", "checkInDate", "checkOutDate", "numberOfGuests", "numberOfRooms", "numberOfNights", "pricePerNight", "subtotal", "taxes", "totalAmount", "paymentStatus", "paymentMode", "bookingStatus", "createdAt", "updatedAt"]
+    },
+    "RoomAvailability": {
+      "title": "RoomAvailability",
+      "description": "Per-room daily reservation count used inside transactions to prevent overbooking.",
+      "type": "object",
+      "properties": {
+        "roomId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "hotelId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "date": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "bookedCount": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["roomId", "hotelId", "date", "bookedCount", "updatedAt"]
+    },
+    "Favourite": {
+      "title": "Favourite",
+      "description": "User saved hotel reference.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "hotelId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "hotelId", "createdAt"]
+    },
+    "Review": {
+      "title": "Review",
+      "description": "Verified guest review linked to a completed booking.",
+      "type": "object",
+      "properties": {
+        "reviewId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "customerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "customerName": { "type": "string", "maxLength": 100 },
+        "hotelId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "bookingId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "rating": { "type": "number" },
+        "comment": { "type": "string", "minLength": 5, "maxLength": 800 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["reviewId", "customerId", "customerName", "hotelId", "bookingId", "rating", "comment", "createdAt"]
+    },
+    "NewsletterSubscription": {
+      "title": "NewsletterSubscription",
+      "description": "Newsletter subscription submitted from the homepage.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["email", "createdAt"]
+    },
+    "ContactMessage": {
+      "title": "ContactMessage",
+      "description": "Support or inquiry message submitted via the Contact page.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "subject": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "message": { "type": "string", "minLength": 10, "maxLength": 1500 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "email", "subject", "message", "createdAt"]
+    },
+    "PlatformSettings": {
+      "title": "PlatformSettings",
+      "description": "Platform-wide configuration editable strictly by verified administrators.",
+      "type": "object",
+      "properties": {
+        "platformName": { "type": "string", "minLength": 2, "maxLength": 60 },
+        "supportEmail": { "type": "string", "format": "email", "maxLength": 160 },
+        "supportPhone": { "type": "string", "maxLength": 30 },
+        "announcementBanner": { "type": "string", "maxLength": 240 },
+        "freeCancellationHours": { "type": "number" },
+        "maintenanceMode": { "type": "boolean" },
+        "updatedBy": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["platformName", "supportEmail", "supportPhone", "announcementBanner", "freeCancellationHours", "maintenanceMode", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/User" },
+      "description": "Private user profiles keyed by Firebase Auth UID."
+    },
+    "/hotels/{hotelId}": {
+      "schema": { "$ref": "#/entities/Hotel" },
+      "description": "Public active hotel catalog and owner-managed property records."
+    },
+    "/rooms/{roomId}": {
+      "schema": { "$ref": "#/entities/Room" },
+      "description": "Room categories linked to parent hotels."
+    },
+    "/bookings/{bookingId}": {
+      "schema": { "$ref": "#/entities/Booking" },
+      "description": "Reservations readable only by the customer, property owner, or admin."
+    },
+    "/roomAvailability/{availabilityId}": {
+      "schema": { "$ref": "#/entities/RoomAvailability" },
+      "description": "Daily room inventory counters keyed as {roomId}_{YYYY-MM-DD}."
+    },
+    "/favourites/{favouriteId}": {
+      "schema": { "$ref": "#/entities/Favourite" },
+      "description": "Saved hotels keyed as {userId}_{hotelId}."
+    },
+    "/reviews/{reviewId}": {
+      "schema": { "$ref": "#/entities/Review" },
+      "description": "Verified guest reviews linked to completed bookings."
+    },
+    "/newsletter/{subscriptionId}": {
+      "schema": { "$ref": "#/entities/NewsletterSubscription" },
+      "description": "Write-only email newsletter subscriptions."
+    },
+    "/contactMessages/{messageId}": {
+      "schema": { "$ref": "#/entities/ContactMessage" },
+      "description": "Contact form messages readable only by administrators."
+    },
+    "/settings/{settingId}": {
+      "schema": { "$ref": "#/entities/PlatformSettings" },
+      "description": "Platform-wide settings managed strictly by verified administrators."
+    }
+  }
+}

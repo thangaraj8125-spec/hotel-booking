@@ -1,0 +1,570 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // Global Hardened Primitives
+    // -------------------------------------------------------------------------
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isEmailVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isEmailVerified() && (
+        (request.auth.token.email is string && request.auth.token.email.lower() == 'thangaraj8125@gmail.com') ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isUserRole(role) {
+      return isSignedIn() &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == role;
+    }
+
+    function isHotelOwner() {
+      return isAdmin() || isUserRole('owner');
+    }
+
+    function isValidDateString(s) {
+      return s is string && s.size() == 10 && s.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
+    }
+
+    function isValidEmail(s) {
+      return s is string && s.size() >= 5 && s.size() <= 160 && s.matches('^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$');
+    }
+
+    function isValidUrl(s) {
+      return s is string && s.size() <= 600 && (
+        s.size() == 0 ||
+        s.matches('^https://.*') ||
+        s.matches('^/src/assets/.*') ||
+        s.matches('^/assets/.*')
+      );
+    }
+
+    function expectedTaxes(pricePerNight, subtotal) {
+      return pricePerNight > 7500
+        ? math.round(subtotal * 0.18)
+        : math.round(subtotal * 0.12);
+    }
+
+    // -------------------------------------------------------------------------
+    // Entity Validation Blueprints (called on both create and update)
+    // -------------------------------------------------------------------------
+    function isValidUser(data, userId) {
+      return data.keys().hasAll(['uid', 'fullName', 'email', 'role', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'fullName', 'email', 'phone', 'photoURL', 'role', 'createdAt', 'updatedAt'])
+        && data.uid is string && data.uid == userId && isValidId(data.uid)
+        && data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 100
+        && isValidEmail(data.email)
+        && (!('phone' in data) || (data.phone is string && data.phone.size() <= 24))
+        && (!('photoURL' in data) || isValidUrl(data.photoURL))
+        && data.role in ['customer', 'owner', 'admin']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidHotel(data, hotelId) {
+      return data.keys().hasAll([
+          'hotelId', 'ownerId', 'name', 'description', 'city', 'state', 'country',
+          'location', 'starRating', 'startingPrice', 'amenities', 'images',
+          'checkInTime', 'checkOutTime', 'isActive', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'hotelId', 'ownerId', 'name', 'description', 'address', 'city', 'state',
+          'country', 'location', 'propertyType', 'starRating', 'guestRating',
+          'reviewCount', 'startingPrice', 'badge', 'amenities', 'images',
+          'contactNumber', 'contactEmail', 'checkInTime', 'checkOutTime',
+          'policies', 'isActive', 'isDemo', 'createdAt', 'updatedAt'
+        ])
+        && data.hotelId == hotelId && isValidId(data.hotelId)
+        && data.ownerId is string && isValidId(data.ownerId)
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 120
+        && data.description is string && data.description.size() >= 10 && data.description.size() <= 2000
+        && (!('address' in data) || (data.address is string && data.address.size() <= 240))
+        && data.city is string && data.city.size() >= 2 && data.city.size() <= 60
+        && data.state is string && data.state.size() <= 60
+        && data.country is string && data.country.size() <= 60
+        && data.location is string && data.location.size() <= 140
+        && (!('propertyType' in data) || data.propertyType in ['Resort', 'Hotel', 'Villa', 'Heritage', 'Boutique', 'Suites'])
+        && data.starRating is number && data.starRating >= 1 && data.starRating <= 5
+        && (!('guestRating' in data) || (data.guestRating is number && data.guestRating >= 0 && data.guestRating <= 5))
+        && (!('reviewCount' in data) || (data.reviewCount is number && data.reviewCount >= 0 && data.reviewCount <= 1000000))
+        && data.startingPrice is number && data.startingPrice >= 100 && data.startingPrice <= 1000000
+        && (!('badge' in data) || (data.badge is string && data.badge.size() <= 30))
+        && data.amenities is list && data.amenities.size() <= 24 && (data.amenities.size() == 0 || data.amenities[0] is string)
+        && data.images is list && data.images.size() >= 1 && data.images.size() <= 12 && data.images[0] is string
+        && (!('contactNumber' in data) || (data.contactNumber is string && data.contactNumber.size() <= 30))
+        && (!('contactEmail' in data) || (data.contactEmail is string && data.contactEmail.size() <= 160))
+        && data.checkInTime is string && data.checkInTime.size() <= 20
+        && data.checkOutTime is string && data.checkOutTime.size() <= 20
+        && (!('policies' in data) || (data.policies is list && data.policies.size() <= 15 && (data.policies.size() == 0 || data.policies[0] is string)))
+        && data.isActive is bool
+        && (!('isDemo' in data) || data.isDemo is bool)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidRoom(data, roomId) {
+      return data.keys().hasAll([
+          'roomId', 'hotelId', 'ownerId', 'name', 'roomType', 'description',
+          'pricePerNight', 'maxGuests', 'bedType', 'totalInventory',
+          'amenities', 'images', 'isActive', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'roomId', 'hotelId', 'ownerId', 'name', 'roomType', 'description',
+          'pricePerNight', 'maxGuests', 'bedType', 'sizeSqFt', 'totalInventory',
+          'amenities', 'images', 'isActive', 'createdAt', 'updatedAt'
+        ])
+        && data.roomId == roomId && isValidId(data.roomId)
+        && data.hotelId is string && isValidId(data.hotelId)
+        && data.ownerId is string && isValidId(data.ownerId)
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 100
+        && data.roomType in ['Standard Room', 'Deluxe Room', 'Premium Room', 'Suite Room', 'Family Room']
+        && data.description is string && data.description.size() <= 1200
+        && data.pricePerNight is number && data.pricePerNight >= 100 && data.pricePerNight <= 1000000
+        && data.maxGuests is number && data.maxGuests >= 1 && data.maxGuests <= 16
+        && data.bedType is string && data.bedType.size() <= 60
+        && (!('sizeSqFt' in data) || (data.sizeSqFt is number && data.sizeSqFt >= 80 && data.sizeSqFt <= 10000))
+        && data.totalInventory is number && data.totalInventory >= 1 && data.totalInventory <= 500
+        && data.amenities is list && data.amenities.size() <= 20 && (data.amenities.size() == 0 || data.amenities[0] is string)
+        && data.images is list && data.images.size() >= 1 && data.images.size() <= 8 && data.images[0] is string
+        && data.isActive is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidBooking(data, bookingId) {
+      return data.keys().hasAll([
+          'bookingId', 'customerId', 'ownerId', 'hotelId', 'roomId',
+          'guestName', 'guestEmail', 'guestPhone', 'checkInDate', 'checkOutDate',
+          'numberOfGuests', 'numberOfRooms', 'numberOfNights', 'pricePerNight',
+          'subtotal', 'taxes', 'totalAmount', 'paymentStatus', 'paymentMode',
+          'bookingStatus', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'bookingId', 'customerId', 'ownerId', 'hotelId', 'hotelName', 'hotelImage',
+          'hotelLocation', 'roomId', 'roomName', 'roomType', 'guestName', 'guestEmail',
+          'guestPhone', 'specialRequests', 'checkInDate', 'checkOutDate',
+          'numberOfGuests', 'numberOfRooms', 'numberOfNights', 'pricePerNight',
+          'subtotal', 'taxes', 'totalAmount', 'paymentStatus', 'paymentReference',
+          'paymentMode', 'bookingStatus', 'cancellationReason', 'createdAt', 'updatedAt'
+        ])
+        && data.bookingId == bookingId && isValidId(data.bookingId)
+        && data.customerId is string && isValidId(data.customerId)
+        && data.ownerId is string && isValidId(data.ownerId)
+        && data.hotelId is string && isValidId(data.hotelId)
+        && (!('hotelName' in data) || (data.hotelName is string && data.hotelName.size() <= 120))
+        && (!('hotelImage' in data) || isValidUrl(data.hotelImage))
+        && (!('hotelLocation' in data) || (data.hotelLocation is string && data.hotelLocation.size() <= 140))
+        && data.roomId is string && isValidId(data.roomId)
+        && (!('roomName' in data) || (data.roomName is string && data.roomName.size() <= 100))
+        && (!('roomType' in data) || (data.roomType is string && data.roomType.size() <= 60))
+        && data.guestName is string && data.guestName.size() >= 2 && data.guestName.size() <= 100
+        && isValidEmail(data.guestEmail)
+        && data.guestPhone is string && data.guestPhone.size() >= 6 && data.guestPhone.size() <= 24
+        && (!('specialRequests' in data) || (data.specialRequests is string && data.specialRequests.size() <= 500))
+        && isValidDateString(data.checkInDate)
+        && isValidDateString(data.checkOutDate)
+        && data.checkOutDate > data.checkInDate
+        && data.numberOfGuests is number && data.numberOfGuests >= 1 && data.numberOfGuests <= 40
+        && data.numberOfRooms is number && data.numberOfRooms >= 1 && data.numberOfRooms <= 20
+        && data.numberOfNights is number && data.numberOfNights >= 1 && data.numberOfNights <= 90
+        && data.pricePerNight is number && data.pricePerNight >= 100 && data.pricePerNight <= 1000000
+        && data.subtotal is number && data.subtotal == data.pricePerNight * data.numberOfRooms * data.numberOfNights
+        && data.taxes is number && data.taxes == expectedTaxes(data.pricePerNight, data.subtotal)
+        && data.totalAmount is number && data.totalAmount == data.subtotal + data.taxes
+        && data.paymentStatus in ['pending', 'demo_paid', 'paid', 'failed', 'refunded']
+        && (!('paymentReference' in data) || (data.paymentReference is string && data.paymentReference.size() <= 120))
+        && data.paymentMode in ['demo', 'razorpay']
+        && data.bookingStatus in ['pending', 'confirmed', 'cancelled', 'completed', 'rejected']
+        && (!('cancellationReason' in data) || (data.cancellationReason is string && data.cancellationReason.size() <= 300))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAvailability(data, availabilityId) {
+      return data.keys().hasAll(['roomId', 'hotelId', 'date', 'bookedCount', 'updatedAt'])
+        && data.keys().hasOnly(['roomId', 'hotelId', 'date', 'bookedCount', 'updatedAt'])
+        && isValidId(availabilityId)
+        && data.roomId is string && isValidId(data.roomId)
+        && data.hotelId is string && isValidId(data.hotelId)
+        && isValidDateString(data.date)
+        && availabilityId == data.roomId + '_' + data.date
+        && data.bookedCount is int && data.bookedCount >= 0 && data.bookedCount <= 500
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidFavourite(data, favouriteId) {
+      return data.keys().hasAll(['userId', 'hotelId', 'createdAt'])
+        && data.keys().hasOnly(['userId', 'hotelId', 'createdAt'])
+        && data.userId == request.auth.uid && isValidId(data.userId)
+        && data.hotelId is string && isValidId(data.hotelId)
+        && favouriteId == data.userId + '_' + data.hotelId
+        && data.createdAt is timestamp;
+    }
+
+    function isValidReview(data, reviewId) {
+      return data.keys().hasAll(['reviewId', 'customerId', 'customerName', 'hotelId', 'bookingId', 'rating', 'comment', 'createdAt'])
+        && data.keys().hasOnly(['reviewId', 'customerId', 'customerName', 'hotelId', 'bookingId', 'rating', 'comment', 'createdAt'])
+        && data.reviewId == reviewId && isValidId(data.reviewId)
+        && data.customerId == request.auth.uid && isValidId(data.customerId)
+        && data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 100
+        && data.hotelId is string && isValidId(data.hotelId)
+        && data.bookingId is string && isValidId(data.bookingId)
+        && data.rating is number && data.rating >= 1 && data.rating <= 5
+        && data.comment is string && data.comment.size() >= 5 && data.comment.size() <= 800
+        && data.createdAt is timestamp;
+    }
+
+    function isValidPlatformSettings(data) {
+      return data.keys().hasAll([
+          'platformName', 'supportEmail', 'supportPhone',
+          'announcementBanner', 'freeCancellationHours', 'maintenanceMode', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'platformName', 'supportEmail', 'supportPhone',
+          'announcementBanner', 'freeCancellationHours', 'maintenanceMode',
+          'updatedBy', 'updatedAt'
+        ])
+        && data.platformName is string && data.platformName.size() >= 2 && data.platformName.size() <= 60
+        && isValidEmail(data.supportEmail)
+        && data.supportPhone is string && data.supportPhone.size() <= 30
+        && data.announcementBanner is string && data.announcementBanner.size() <= 240
+        && data.freeCancellationHours is int && data.freeCancellationHours >= 0 && data.freeCancellationHours <= 336
+        && data.maintenanceMode is bool
+        && (!('updatedBy' in data) || (data.updatedBy is string && data.updatedBy.size() <= 128))
+        && data.updatedAt is timestamp;
+    }
+
+    // -------------------------------------------------------------------------
+    // Health Check / Seed Sentinel / Platform Settings
+    // -------------------------------------------------------------------------
+    match /test/connection {
+      allow get: if true;
+    }
+
+    match /meta/seed {
+      allow get: if true;
+      allow create: if isAdmin()
+        && incoming().keys().hasAll(['seeded', 'seededAt'])
+        && incoming().keys().hasOnly(['seeded', 'seededAt'])
+        && incoming().seeded == true
+        && incoming().seededAt == request.time;
+    }
+
+    match /settings/{settingId} {
+      allow get: if settingId == 'platform';
+      allow list: if isAdmin();
+      allow create, update: if isAdmin()
+        && settingId == 'platform'
+        && isValidPlatformSettings(incoming())
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    // Trusted Admin Registry (read-only from client)
+    match /admins/{adminId} {
+      allow get: if isSignedIn() && isValidId(adminId) && (request.auth.uid == adminId || isAdmin());
+    }
+
+    // -------------------------------------------------------------------------
+    // Users (Strict PII Isolation & Immutable Client Role)
+    // -------------------------------------------------------------------------
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isSignedIn() && isValidId(userId)
+        && request.auth.uid == userId
+        && isValidUser(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          incoming().role == 'customer' ||
+          (isAdmin() && incoming().role == 'admin')
+        );
+
+      allow update: if isSignedIn() && isValidId(userId)
+        && isValidUser(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().email == existing().email
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (request.auth.uid == userId && incoming().role == existing().role &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'phone', 'photoURL', 'updatedAt'])) ||
+          (isAdmin() && incoming().role in ['customer', 'owner', 'admin'] &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'phone', 'photoURL', 'role', 'updatedAt']))
+        );
+
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    // -------------------------------------------------------------------------
+    // Hotels (Public active catalog; Owner/Admin write; Server-checked ownerId)
+    // -------------------------------------------------------------------------
+    match /hotels/{hotelId} {
+      allow get: if isValidId(hotelId) && (
+        existing().isActive == true ||
+        (isSignedIn() && existing().ownerId == request.auth.uid) ||
+        isAdmin()
+      );
+      allow list: if existing().isActive == true ||
+        (isSignedIn() && existing().ownerId == request.auth.uid) ||
+        isAdmin();
+
+      allow create: if isHotelOwner() && isValidId(hotelId)
+        && isValidHotel(incoming(), hotelId)
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isSignedIn() && isValidId(hotelId)
+        && isValidHotel(incoming(), hotelId)
+        && incoming().hotelId == existing().hotelId
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (existing().ownerId == request.auth.uid || isAdmin()) &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'name', 'description', 'address', 'city', 'state', 'country',
+            'location', 'propertyType', 'starRating', 'startingPrice', 'badge',
+            'amenities', 'images', 'contactNumber', 'contactEmail', 'checkInTime',
+            'checkOutTime', 'policies', 'isActive', 'updatedAt'
+          ])
+        );
+
+      allow delete: if isSignedIn() && isValidId(hotelId) && (existing().ownerId == request.auth.uid || isAdmin());
+    }
+
+    // -------------------------------------------------------------------------
+    // Rooms (Linked to parent Hotel ownership; ownerId derived from Hotel)
+    // -------------------------------------------------------------------------
+    match /rooms/{roomId} {
+      allow get: if isValidId(roomId) && (
+        existing().isActive == true ||
+        (isSignedIn() && existing().ownerId == request.auth.uid) ||
+        isAdmin()
+      );
+      allow list: if existing().isActive == true ||
+        (isSignedIn() && existing().ownerId == request.auth.uid) ||
+        isAdmin();
+
+      allow create: if isHotelOwner() && isValidId(roomId)
+        && isValidRoom(incoming(), roomId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/hotels/$(incoming().hotelId))
+        && incoming().ownerId == get(/databases/$(database)/documents/hotels/$(incoming().hotelId)).data.ownerId
+        && (
+          get(/databases/$(database)/documents/hotels/$(incoming().hotelId)).data.ownerId == request.auth.uid ||
+          isAdmin()
+        );
+
+      allow update: if isSignedIn() && isValidId(roomId)
+        && isValidRoom(incoming(), roomId)
+        && incoming().roomId == existing().roomId
+        && incoming().hotelId == existing().hotelId
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (existing().ownerId == request.auth.uid || isAdmin())
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'roomType', 'description', 'pricePerNight', 'maxGuests',
+          'bedType', 'sizeSqFt', 'totalInventory', 'amenities', 'images',
+          'isActive', 'updatedAt'
+        ]);
+
+      allow delete: if isSignedIn() && isValidId(roomId) && (existing().ownerId == request.auth.uid || isAdmin());
+    }
+
+    // -------------------------------------------------------------------------
+    // Room Availability Ledger (Bounded deltas & inventory cap)
+    // -------------------------------------------------------------------------
+    match /roomAvailability/{availabilityId} {
+      allow get: if isValidId(availabilityId);
+      allow list: if true;
+
+      allow create: if isSignedIn() && isValidId(availabilityId)
+        && isValidAvailability(incoming(), availabilityId)
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/rooms/$(incoming().roomId))
+        && incoming().hotelId == get(/databases/$(database)/documents/rooms/$(incoming().roomId)).data.hotelId
+        && incoming().bookedCount <= get(/databases/$(database)/documents/rooms/$(incoming().roomId)).data.totalInventory
+        && (
+          isAdmin() ||
+          get(/databases/$(database)/documents/rooms/$(incoming().roomId)).data.ownerId == request.auth.uid ||
+          (incoming().bookedCount >= 1 && incoming().bookedCount <= 20)
+        );
+
+      allow update: if isSignedIn() && isValidId(availabilityId)
+        && isValidAvailability(incoming(), availabilityId)
+        && incoming().roomId == existing().roomId
+        && incoming().hotelId == existing().hotelId
+        && incoming().date == existing().date
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['bookedCount', 'updatedAt'])
+        && exists(/databases/$(database)/documents/rooms/$(incoming().roomId))
+        && incoming().bookedCount <= get(/databases/$(database)/documents/rooms/$(incoming().roomId)).data.totalInventory
+        && (
+          isAdmin() ||
+          get(/databases/$(database)/documents/rooms/$(incoming().roomId)).data.ownerId == request.auth.uid ||
+          (
+            (incoming().bookedCount - existing().bookedCount) >= -20 &&
+            (incoming().bookedCount - existing().bookedCount) <= 20 &&
+            incoming().bookedCount != existing().bookedCount
+          )
+        );
+    }
+
+    // -------------------------------------------------------------------------
+    // Bookings (Authoritative server-checked price, GST, ownerId, state machine)
+    // -------------------------------------------------------------------------
+    match /bookings/{bookingId} {
+      allow get: if isSignedIn() && isValidId(bookingId) && (
+        existing().customerId == request.auth.uid ||
+        existing().ownerId == request.auth.uid ||
+        isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        existing().customerId == request.auth.uid ||
+        existing().ownerId == request.auth.uid ||
+        isAdmin()
+      );
+
+      allow create: if isSignedIn() && isValidId(bookingId)
+        && isValidBooking(incoming(), bookingId)
+        && incoming().customerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && incoming().paymentMode == 'demo'
+        && (
+          (incoming().paymentStatus == 'demo_paid' && incoming().bookingStatus == 'confirmed') ||
+          (incoming().paymentStatus == 'pending' && incoming().bookingStatus == 'pending') ||
+          (incoming().paymentStatus == 'failed' && incoming().bookingStatus == 'cancelled')
+        )
+        && exists(/databases/$(database)/documents/hotels/$(incoming().hotelId))
+        && get(/databases/$(database)/documents/hotels/$(incoming().hotelId)).data.isActive == true
+        && exists(/databases/$(database)/documents/rooms/$(incoming().roomId))
+        && get(/databases/$(database)/documents/rooms/$(incoming().roomId)).data.isActive == true
+        && get(/databases/$(database)/documents/rooms/$(incoming().roomId)).data.hotelId == incoming().hotelId
+        && get(/databases/$(database)/documents/rooms/$(incoming().roomId)).data.ownerId == incoming().ownerId
+        && incoming().pricePerNight == get(/databases/$(database)/documents/rooms/$(incoming().roomId)).data.pricePerNight
+        && incoming().numberOfRooms <= get(/databases/$(database)/documents/rooms/$(incoming().roomId)).data.totalInventory
+        && incoming().numberOfGuests <= (get(/databases/$(database)/documents/rooms/$(incoming().roomId)).data.maxGuests * incoming().numberOfRooms);
+
+      allow update: if isSignedIn() && isValidId(bookingId)
+        && isValidBooking(incoming(), bookingId)
+        && incoming().bookingId == existing().bookingId
+        && incoming().customerId == existing().customerId
+        && incoming().ownerId == existing().ownerId
+        && incoming().hotelId == existing().hotelId
+        && incoming().roomId == existing().roomId
+        && incoming().pricePerNight == existing().pricePerNight
+        && incoming().subtotal == existing().subtotal
+        && incoming().taxes == existing().taxes
+        && incoming().totalAmount == existing().totalAmount
+        && incoming().paymentStatus == existing().paymentStatus
+        && incoming().paymentMode == existing().paymentMode
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Terminal state locking (except admin correction)
+          (existing().bookingStatus in ['cancelled', 'completed', 'rejected'] && isAdmin()) ||
+          // Customer Action: Cancel eligible booking
+          (existing().customerId == request.auth.uid &&
+            existing().bookingStatus in ['pending', 'confirmed'] &&
+            incoming().bookingStatus == 'cancelled' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['bookingStatus', 'cancellationReason', 'updatedAt'])) ||
+          // Owner Action: Confirm / Reject / Complete / Cancel
+          ((existing().ownerId == request.auth.uid || isAdmin()) &&
+            existing().bookingStatus in ['pending', 'confirmed'] &&
+            incoming().bookingStatus in ['confirmed', 'rejected', 'completed', 'cancelled'] &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['bookingStatus', 'cancellationReason', 'updatedAt']))
+        );
+
+      allow delete: if isAdmin() && isValidId(bookingId);
+    }
+
+    // -------------------------------------------------------------------------
+    // Favourites (Strictly scoped to current user)
+    // -------------------------------------------------------------------------
+    match /favourites/{favouriteId} {
+      allow get: if isSignedIn() && isValidId(favouriteId) && existing().userId == request.auth.uid;
+      allow list: if isSignedIn() && existing().userId == request.auth.uid;
+
+      allow create: if isSignedIn() && isValidId(favouriteId)
+        && isValidFavourite(incoming(), favouriteId)
+        && incoming().createdAt == request.time
+        && exists(/databases/$(database)/documents/hotels/$(incoming().hotelId));
+
+      allow delete: if isSignedIn() && isValidId(favouriteId) && existing().userId == request.auth.uid;
+    }
+
+    // -------------------------------------------------------------------------
+    // Reviews (Public read; Verified completed booking required to create)
+    // -------------------------------------------------------------------------
+    match /reviews/{reviewId} {
+      allow get: if isValidId(reviewId);
+      allow list: if true;
+
+      allow create: if isSignedIn() && isValidId(reviewId)
+        && isValidReview(incoming(), reviewId)
+        && incoming().createdAt == request.time
+        && exists(/databases/$(database)/documents/bookings/$(incoming().bookingId))
+        && get(/databases/$(database)/documents/bookings/$(incoming().bookingId)).data.customerId == request.auth.uid
+        && get(/databases/$(database)/documents/bookings/$(incoming().bookingId)).data.hotelId == incoming().hotelId
+        && get(/databases/$(database)/documents/bookings/$(incoming().bookingId)).data.bookingStatus == 'completed';
+
+      allow delete: if isSignedIn() && isValidId(reviewId) && (existing().customerId == request.auth.uid || isAdmin());
+    }
+
+    // -------------------------------------------------------------------------
+    // Newsletter & Contact (Write-only public forms)
+    // -------------------------------------------------------------------------
+    match /newsletter/{subscriptionId} {
+      allow create: if isValidId(subscriptionId)
+        && incoming().keys().hasAll(['email', 'createdAt'])
+        && incoming().keys().hasOnly(['email', 'createdAt'])
+        && isValidEmail(incoming().email)
+        && incoming().createdAt == request.time;
+      allow read: if isAdmin();
+    }
+
+    match /contactMessages/{messageId} {
+      allow create: if isValidId(messageId)
+        && incoming().keys().hasAll(['name', 'email', 'subject', 'message', 'createdAt'])
+        && incoming().keys().hasOnly(['name', 'email', 'subject', 'message', 'createdAt'])
+        && incoming().name is string && incoming().name.size() >= 2 && incoming().name.size() <= 100
+        && isValidEmail(incoming().email)
+        && incoming().subject is string && incoming().subject.size() >= 2 && incoming().subject.size() <= 140
+        && incoming().message is string && incoming().message.size() >= 10 && incoming().message.size() <= 1500
+        && incoming().createdAt == request.time;
+      allow read: if isAdmin();
+    }
+  }
+}

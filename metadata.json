@@ -1,0 +1,6 @@
+{
+  "name": "QuickStay",
+  "description": "Discover and book curated luxury hotels, hill-station retreats, heritage palaces, and coastal resorts across India with real-time room availability and customer and host dashboards.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

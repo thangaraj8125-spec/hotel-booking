@@ -1,0 +1,40 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return isSignedIn()
+        && request.auth.token.email_verified == true
+        && request.auth.token.email == 'thangaraj8125@gmail.com';
+    }
+
+    function isValidImage() {
+      return request.resource.size < 5 * 1024 * 1024
+        && request.resource.contentType.matches('image/(jpeg|png|webp|jpg)');
+    }
+
+    // Profile pictures: only the user can upload/replace their own avatar
+    match /users/{userId}/avatar/{fileName} {
+      allow read: if true;
+      allow write: if isSignedIn() && request.auth.uid == userId && isValidImage();
+      allow delete: if isSignedIn() && (request.auth.uid == userId || isAdmin());
+    }
+
+    // Hotel images: owner or admin only
+    match /hotels/{ownerId}/{hotelId}/{fileName} {
+      allow read: if true;
+      allow write: if isSignedIn() && (request.auth.uid == ownerId || isAdmin()) && isValidImage();
+      allow delete: if isSignedIn() && (request.auth.uid == ownerId || isAdmin());
+    }
+
+    // Room images: owner or admin only
+    match /rooms/{ownerId}/{hotelId}/{roomId}/{fileName} {
+      allow read: if true;
+      allow write: if isSignedIn() && (request.auth.uid == ownerId || isAdmin()) && isValidImage();
+      allow delete: if isSignedIn() && (request.auth.uid == ownerId || isAdmin());
+    }
+  }
+}
